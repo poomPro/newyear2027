@@ -97,7 +97,7 @@ let nextAmbient = 0, fired = {}, fade = 0;
 
 /* ---------- timeline (seconds) ---------- */
 const COUNT = .5, LAUNCH1 = 3.5, FLY = 1.25, BURST1 = LAUNCH1 + FLY,
-      LAUNCH2 = BURST1 + 3.7, BURST2 = LAUNCH2 + FLY, PARTY = BURST2 + 2.6;
+      FINALE = 2.06, LAUNCH2 = BURST1 + FINALE + 3.7, BURST2 = LAUNCH2 + FLY, PARTY = BURST2 + FINALE + 2.9;
 
 /* ---------- scene ---------- */
 function setup() {
@@ -267,52 +267,341 @@ function makeGroup(lines, font, weight, maxW, maxH, cy, startY, born, burst, pai
     x.setTransform(D, 0, 0, D, 0, 0); fq.setTransform(D, 0, 0, D, 0, 0);
     write(x, seed, true); write(fq, seed, false); grain(fq, .22); x.drawImage(f, 0, 0, m.width, m.height); return c;
   });
-  const N = Math.min(spots.length, W < 700 ? 1000 : 1700), R = Math.min(W * .62, H * .5);
+  const N = Math.min(spots.length, W < 700 ? 760 : 1350);
+  // Lift the lower shell to leave headroom between the water and the Thai blessing.
+  const origin = thai ? cy - Math.min(h*.32, hor*.058) : startY;
+  const R = Math.min(W*.43, hor*(thai ? .247 : .412), (hor-origin)*.98);
   const p = spots.slice(0, N).map(([tx, ty, e]) => {
-    const a = Math.random() * TAU, v = Math.sqrt(Math.random()) * R * rnd(.75, 1.05);
-    return { tx: tx - pad - w / 2, ty: ty - pad - h / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, d: Math.random() * .45, c: pick(burst), e, s: rnd(1.3, 2.7) };
+    const x=tx-pad-w/2, y=ty-pad-h/2;
+    // Assign points to nearby rays, so returning embers do not cross the whole sky.
+    const angle=Math.atan2(y,x*Math.min(1,h/w*1.5))+rnd(-.2,.2);
+    const ray=Math.round(angle*11)*.091+rnd(-.016,.016), v=R*rnd(.48,1.02);
+    return {tx:x,ty:y,vx:Math.cos(ray)*v,vy:Math.sin(ray)*v,
+      d:rnd(0,.36),c:pick(burst),e,s:rnd(.75,1.82),phase:rnd(0,TAU)};
   });
-  return { cs, w: m.width, h: m.height, p, cy, startY: startY ?? cy, born, burst };
+  return {cs,w:m.width,h:m.height,p,cy,startY:startY??cy,born,origin,R};
 }
 const groupY = q => q.startY + (q.cy - q.startY) * smooth(LAUNCH2 - .2, LAUNCH2 + 1.1, T);
 
 function drawGroup(q) {
-  const t = T - q.born; if (t < 0) return;
-  const y0 = groupY(q), x0 = W / 2, drag = 3.2, reach = (1 - Math.exp(-drag * t)) * 1.0;
-  const solid = smooth(1.55, 2.5, t), moving = t < 2.3;
-  if (solid) {
-    g.globalAlpha = solid; g.drawImage(q.cs[(T * 5 | 0) % 3], x0 - q.w / 2, y0 - q.h / 2, q.w, q.h);
+  const t=T-q.born-FINALE;
+  if(t<0) return;
+  const y0=groupY(q), x0=W/2, solid=smooth(1.75,2.39,t);
+  if(solid) {
+    g.globalAlpha=solid;
+    g.drawImage(q.cs[(T*5|0)%3],x0-q.w/2,y0-q.h/2,q.w,q.h);
+    g.globalAlpha=1;
   }
-  if (!moving) return;
-  const x = fxx; x.lineCap = 'round'; x.globalAlpha = .95 - solid * .6;
-  for (const p of q.p) {                       // each spark is a tiny brush stroke from where it was to where it is
-    let m = clamp((t - .5 - p.d) / 1.05); m = m < .5 ? 4 * m * m * m : 1 - Math.pow(-2 * m + 2, 3) / 2;
-    const fxp = p.vx * reach, fyp = p.vy * reach + 46 * t * t, px = x0 + fxp + (p.tx - fxp) * m, py = y0 + fyp + (p.ty - fyp) * m;
-    x.strokeStyle = m < .6 ? p.c : p.e; x.lineWidth = p.s * (1.25 - m * .25);
-    x.beginPath(); x.moveTo(p.ox ?? px, p.oy ?? py); x.lineTo(px + .1, py); x.stroke(); p.ox = px; p.oy = py;
+  if (t>=2.24) return;
+  const x=fxx;
+  x.lineCap='round'; x.globalCompositeOperation='lighter';
+  const reach=1-Math.exp(-2.85*t);
+  for(const p of q.p) {
+    const m=smooth(.61+p.d,1.77+p.d,t);
+    const drift=Math.sin(p.phase+t*3)*q.R*.016*t;
+    const fxp=p.vx*reach+drift, fyp=p.vy*reach+q.R*.104*t*t;
+    const px=x0+fxp*(1-m)+p.tx*m, py=(q.origin+fyp)*(1-m)+(y0+p.ty)*m;
+    const flicker=.73+.27*Math.sin(t*21+p.phase);
+    x.globalAlpha=(.14+.55*smooth(.28,1.1,t))*(1-smooth(1.84,2.24,t))*flicker;
+    x.strokeStyle=m<.69?p.c:p.e; x.lineWidth=p.s*(.68+.47*m);
+    x.beginPath(); x.moveTo(p.ox??px,p.oy??py); x.lineTo(px+.08,py); x.stroke();
+    p.ox=px; p.oy=py;
   }
-  x.globalAlpha = 1;
+  x.globalAlpha=1; x.globalCompositeOperation='source-over';
 }
 
 /* ---------- fireworks ---------- */
 const MIX = [['#ffb52e', '#fff0c2', '255,181,46'], ['#ff5a3c', '#ffc27a', '255,90,60'], ['#2fd6a8', '#d9fff2', '47,214,168'], ['#ff6f8f', '#ffe0e6', '255,111,143'], ['#5fb0ff', '#e3f1ff', '95,176,255']];
-function rocket(x, y, main, time = FLY) { rockets.push({ x0: main ? W / 2 : clamp(x + rnd(-40, 40), 20, W - 20), y0: main ? pal.y - HOLD * pal.s : hor, x, y, t: 0, time, main, w: Math.random() * TAU }); whistle(main); }
-function boom(x, y, power, mix) {
-  flash = { a: power > 1 ? 1 : .42 * power, x, y, c: mix[2] }; thump(power);
-}
-function shell(x, y, power = .7) {
-  const mix = pick(MIX), kind = pick(['peony', 'willow', 'ring', 'double']), R = Math.min(W, H) * .3 * power * rnd(.85, 1.15);
-  const n = Math.round((W < 700 ? 60 : 95) * (kind === 'ring' ? .7 : 1));
-  for (let i = 0; i < n && sparks.length < 900; i++) {
-    const a = kind === 'ring' ? i / n * TAU : Math.random() * TAU;
-    const v = kind === 'ring' ? 1 : kind === 'double' ? (i % 3 ? 1 : .45) : Math.sqrt(Math.random());
-    sparks.push({ x, y, vx: Math.cos(a) * v * R * 2.5, vy: Math.sin(a) * v * R * 2.5 * (kind === 'ring' ? .55 : 1), l: 0, m: kind === 'willow' ? rnd(1.6, 2.6) : rnd(.9, 1.6), c: kind === 'willow' ? '#ffcf5a' : kind === 'double' && i % 3 === 0 ? mix[1] : mix[0], gy: kind === 'willow' ? 75 : 48, s: rnd(1.2, 2.3) });
+function rocket(x, y, main, time = FLY) { rockets.push({ x0: main ? W / 2 : clamp(x + rnd(-40, 40), 20, W - 20), y0: main ? pal.y - HOLD * pal.s : hor, x, y, t: 0, time, main, launch: main ? (T < LAUNCH2 ? LAUNCH1 : LAUNCH2) : T, w: Math.random() * TAU }); whistle(main); }
+// The same clock drives the shells, the sparks that form the letters and replay.
+const lights = [], flares = new Map();
+const GOLD = '#ffb94a', HOT = '#fff7dc';
+const budget = () => W < 700 ? 2450 : 3700;
+function halo(x, y, r, colour, strength) {
+  if (strength < .012 || r < .5) return;
+  let tile = flares.get(colour);
+  if (!tile) {
+    const [c, ctx] = mk(); c.width = c.height = 64;
+    const gr = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, HOT); gr.addColorStop(.09, colour + 'd0');
+    gr.addColorStop(.28, colour + '55'); gr.addColorStop(.6, colour + '12');
+    gr.addColorStop(1, colour + '00');
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, 64, 64); tile = c; flares.set(colour, c);
   }
-  boom(x, y, power, mix);
+  fxx.globalAlpha = clamp(strength);
+  fxx.drawImage(tile, x-r, y-r, 2*r, 2*r);
 }
-function crackle(x, y, colours) {           // extra falling sparks around the two big shells
-  const R = Math.min(W, H) * .5;
-  for (let i = 0; i < 130; i++) { const a = Math.random() * TAU, v = rnd(.7, 1.15) * R * 2.6; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 0, m: rnd(1, 2.2), c: pick(colours), gy: 85, s: rnd(1.2, 2.4) }); }
+function bloom(x, y, radius, colour, power) {
+  lights.push({ x, y, radius, colour, born:T });
+  if (power > .35) flash = { a: Math.min(1, power), x, y };
+  thump(power);
+}
+function drawLight() {
+  fxx.globalCompositeOperation = 'lighter';
+  for (let i = lights.length - 1; i >= 0; i--) {
+    const b = lights[i], t = T - b.born;
+    if (t > .48) { lights.splice(i, 1); continue; }
+    const r = b.radius * (.38 + smooth(0, .24, t));
+    halo(b.x, b.y, r, b.colour, .58 * Math.exp(-t * 10));
+    halo(b.x, b.y, r * .39, HOT, Math.exp(-t * 21));
+  }
+  fxx.globalAlpha = 1; fxx.globalCompositeOperation = 'source-over';
+}
+function star(x,y,vx,vy,c,s,m,drag,gy,trail) {
+  const p = { x,y,vx,vy,c,s,m,drag,gy,trail,l:0,phase:rnd(0,TAU),dust:rnd(0,.05) };
+  sparks.push(p); return p;
+}
+// Project stars distributed over a sphere. Nearby stars are brighter and thicker.
+function burst(x,y,R,mix,kind,count,driftX=0,driftY=0) {
+  const willow = kind === 'willow', ring = kind === 'ring', small = kind === 'flower';
+  const base = rnd(0, TAU), tilt = rnd(-.6,.6), cs = Math.cos(tilt), sn = Math.sin(tilt);
+  const n = Math.round(count * (W < 700 ? .72 : 1) * (small ? 1.21 : ring ? 1.15 : 1.36));
+  for (let i=0; i<n && sparks.length<budget(); i++) {
+    const z = ring ? 0 : (i + .5) * 2/n - 1;
+    const a = base + (ring ? TAU*i/n : i*2.399963 + rnd(-.065,.065));
+    const depth = Math.sqrt(1-z*z), inner = kind === 'double' && i%4===0;
+    const drag = (small ? 3.6 : willow ? 1.84 : 2.42) * rnd(.91,1.09);
+    const speed = R * drag * (inner ? rnd(.27,.62) : depth) * (ring ? rnd(.99,1.01) : rnd(.89,1.1));
+    const u = Math.cos(a)*speed, v = Math.sin(a)*speed*(ring ? .58 : 1);
+    const c = inner ? HOT : willow ? pick([GOLD,'#ffcf75','#ffe4ac']) : i%6 ? mix[0] : mix[1];
+    const life = small ? rnd(.55,1.05) : willow ? rnd(1.45,2.18) : rnd(.95,1.56);
+    const grav = clamp(Math.min(hor,W)*.29,85,225);
+    const p = star(x,y,u*cs-v*sn+driftX,v*cs+u*sn+driftY,c,
+      (small ? 1.22 : 1.65)*rnd(.64,1.25)*(1+.24*z),life,drag,grav*(willow?1.17:.86),
+      willow ? 2 : i%4===0 ? 1 : 0);
+    p.petal = small ? .65 : ring ? .72 : willow ? 1.08 : 1;
+    if (!small && i%10===0 && !ring) p.pop = life * rnd(.55,.88);
+  }
+}
+function shell(x,y,power=.7) {
+  const mix = pick(MIX), kind = pick(['peony','willow','ring','double']);
+  const R = Math.min(W,hor)*.31*power*rnd(.86,1.12);
+  burst(x,y,R,mix,kind,kind==='ring'?55:96);
+  bloom(x,y,R,mix[0],power);
+}
+// A break throws out live comets. Each one ignites its own shell at its actual position.
+function firstBreak(q, second) {
+  const x=W/2, y=q.origin, R=q.R, mix=second ? MIX[3] : MIX[0];
+  bloom(x,y,R,mix[0],1.36);
+  burst(x,y,R,mix,'double',196);
+  burst(x,y,.58*R,second ? MIX[2] : MIX[1],'peony',64);
+  const n=second?5:7, phase=second ? -.18 : -.43;
+  for (let i=0; i<n; i++) {
+    const a=phase+i*TAU/n, delay=.46+((i*3)%n)*.064+rnd(-.023,.023);
+    const drag=1.85, reach=(1-Math.exp(-drag*delay))/drag;
+    const dx=Math.cos(a)*Math.min(R*(tall? .81:1.19), W*.35);
+    const dy=Math.sin(a)*R*(second ? .51 : .76);
+    const p=star(x,y,dx/reach,dy/reach-25,HOT,2.45,delay+.15,drag,90,2);
+    p.split={ delay, radius:R*rnd(.29,.43), mix:MIX[(second?[2,3,0]:[1,0,3])[i%3]] };
+  }
+}
+function lastBreak(q, second) {
+  const R=q.R, x=W/2, y=q.origin, mix=second ? MIX[2] : MIX[1];
+  bloom(x,y,R*1.28,mix[0],1.55);
+  goldRain(x,y,R*1.08,tall ? 1.04 : 1.34,0);
+  burst(x,y,R*1.17,MIX[0],'willow',109);
+  burst(x,y,R*.81,mix,'peony',104);
+}
+// Timed batteries on the beach. All events use the animation clock, including replay.
+const ROSE=['#ff4779','#ffb584'], ICE=['#59caff','#c3fff9'],
+      JADE=['#24e8b1','#dbfff3'], VIOLET=['#bc83ff','#ffdbff'],
+      AMBER=['#ffab38','#ffebaf'];
+function launchFan(t,dt,side,second,wave) {
+  const n=wave ? 7 : 5, start=wave ? .103 : .244;
+  const x0=W*(side===1?start:1-start), y0=hor-1;
+  const span=Math.min(W*.182,hor*.44);
+  for(let j=0;j<n;j++){
+    const u=j/(n-1), delay=(wave ? u : 1-u)*.24;
+    const p=(t-delay)/(wave ? .96 : .87);
+    if(p<0 || p>1) continue;
+    const h=hor*(wave ? .37+.29*u : .24+.26*Math.sin(Math.PI*u));
+    const dx=span*(wave ? 1.9*u-.34 : 1.85*u-.94)*side;
+    const x=x0+dx*p, y=y0-h*p*(1.85-.85*p);
+    const tail=Math.max(0,p-.165), strength=(1-smooth(.69,1,p));
+    const c=wave ? GOLD : (j%2===0?GOLD:second?'#74ffdb':'#ffa495');
+    const tx=x0+dx*tail,ty=y0-h*tail*(1.85-.85*tail);
+    const mid=(p+tail)/2;
+    fxx.beginPath(); fxx.moveTo(tx,ty);
+    fxx.quadraticCurveTo(x0+dx*mid,y0-h*mid*(1.85-.85*mid)-h*.85*(p-tail)**2/4,x,y);
+    fxx.globalAlpha=.24*strength; fxx.lineWidth=1.12; fxx.strokeStyle=c; fxx.stroke();
+    halo(x,y,9,c,.73*strength);
+    fxx.globalAlpha=strength; fxx.fillStyle=HOT; fxx.fillRect(x-1,y-1,2,2);
+    if(Math.random()<dt*35 && sparks.length<budget()*.86)
+      star(x,y,rnd(-14,14),rnd(-8,12),c,rnd(.65,1.4),rnd(.25,.56),2.6,105,0);
+  }
+}
+// One shell can carry a different coloured core, petal tips and a crown of gold.
+function sideShell(x,y,R,palette,inner,finale,volume) {
+  bloom(x,y,R*1.14,palette[0],volume);
+  const n=tall?86:135;
+  const gap=TAU/n, offset=rnd(0,TAU);
+  for(let i=0;i<n && sparks.length<budget();i++) {
+    const a=offset+gap*(i+rnd(-.19,.19)), d=rnd(2.08,2.37);
+    const speed=R*d*(i%3 ? rnd(.89,1.08) : rnd(.54,.78));
+    const p=star(x,y,Math.cos(a)*speed,Math.sin(a)*speed,
+      i%5?palette[0]:palette[1],rnd(1.06,1.96),rnd(1.08,1.6),d,hor*.21,i%8===0?1:0);
+    p.petal=.82;
+    p.tip=i%4 ? palette[0] : HOT; p.change=rnd(.145,.265);
+    p.c=finale?GOLD:inner[0];
+    if(i%10===0) p.pop=rnd(.58,.87);
+  }
+  burst(x,y,R*.49,inner,'flower',53);
+}
+// Draw delayed points along each ballistic arc, leaving space between hot glitter flecks.
+function goldRain(x,y,R,wide,side) {
+  const n=tall?50:76;
+  for(let i=0;i<n && sparks.length<budget();i++) {
+    const angle=(i+rnd(-.33,.33))/n*TAU;
+    const d=rnd(1.72,2.08), range=R*rnd(.76,1.12);
+    const vx=range*d*Math.cos(angle)*wide, vy=range*d*Math.sin(angle)-R*.26;
+    const p=star(x,y,vx,vy,pick(['#ffbd56','#ffd987','#ffae37']),rnd(1.2,2),
+      rnd(1.67,2.31),d,hor*rnd(.45,.64),0);
+    p.petal=.86;
+    p.rain={x,y,vx,vy,offset:rnd(0,.09),wind:side*rnd(1,8)};
+  }
+}
+function drawRain(p,alpha) {
+  const a=p.rain, d=p.drag, terminal=p.gy/d;
+  if(p.l<.09) return;
+  const stop=Math.max(0,p.l-.68), step=.059;
+  let j=Math.floor((p.l-a.offset)/step);
+  fxx.fillStyle=p.c;
+  for(; j>=0; j--){
+    const t=a.offset+j*step;
+    if(t<=stop) break;
+    const age=p.l-t, r=(1-Math.exp(-d*t))/d;
+    const x=a.x+a.vx*r+a.wind*age+1.8*age*Math.sin(p.phase+j*47);
+    const y=a.y+(a.vy-terminal)*r+terminal*t+age*age*47;
+    const tw=.55+.45*Math.sin(j*39+p.phase+T*21);
+    const size=.84+tw*1.08;
+    fxx.globalAlpha=alpha*(1-age/.68)*(.18+.59*tw);
+    fxx.fillRect(x,y,size,size);
+  }
+}
+function grandShow(q,second,dt) {
+  const t=T-q.born;
+  if(t< -1.14 || t>FINALE+.52 || !playing) return;
+  const id=second?'wish':'title', unit=Math.min(W,hor);
+  fxx.globalCompositeOperation='lighter';
+  for(const side of [1,-1]){
+    const left=side===1, mirror=v=>W*(left?v:1-v);
+    const offset=left?0:.115, beat=t-offset;
+    if(beat<.08) launchFan(beat+1.11,dt,side,second,false);
+    if(beat>.69 && beat<1.92) launchFan(beat-.69,dt,side,second,true);
+    // Three rising shells on each flank. The high pair stays above the lettering on portrait screens.
+    for(let k=0;k<3;k++) {
+      const at=[.09,1.04,1.76][k]+offset, age=t-at;
+      if(age<-.92 || age>.07) continue;
+      const frac=(tall?[.16,.305,.165]:[.128,.249,.143])[k];
+      const x=mirror(frac);
+      const y=hor*(tall ? (second?[.20,.115,.36]:[.324,.19,.39])
+                        : (second?[.45,.235,.365]:[.48,.242,.36]))[k];
+      const R=unit*(tall?[.173,.168,.212]:[.214,.242,.286])[k];
+      const mix=(second ? [left?JADE:ROSE,left?ROSE:ICE,left?ICE:JADE]:
+                          [left?ROSE:ICE,left?ICE:VIOLET,left?ROSE:ICE])[k];
+      if(age<0) {
+        const p=1+age/.92, sx=mirror(k===1 ? .085:.212), u=1-(1-p)**1.69;
+        const px=sx+(x-sx)*p, py=hor+(y-hor)*u;
+        halo(px,py,8.5,GOLD,.88);
+        fxx.globalAlpha=.94; fxx.fillStyle=HOT; fxx.fillRect(px-1,py-1,2,2);
+        if(sparks.length<budget()*.82 && Math.random()<dt*51)
+          star(px,py,rnd(-13,13),rnd(25,68),GOLD,rnd(.7,1.55),rnd(.27,.53),3,85,0);
+      } else once(id+side+'pair'+k,q.born+at,()=>{
+        sideShell(x,y,R,mix,AMBER,k===2,k===2 ? .56:.39);
+        if(k===2) goldRain(x,y,R*1.05,1,side);
+      });
+    }
+  }
+  fxx.globalAlpha=1; fxx.globalCompositeOperation='source-over';
+  once(id+'crown',q.born+1.35,()=>{
+    const y=hor*(tall ? (second ? .19:.238) : (second ? .31:.33));
+    const R=unit*(tall ? .245:.29);
+    bloom(W*.5,y,R,AMBER[0],.76);
+    goldRain(W*.5,y,R,tall?1.14:1.63,0);
+    burst(W*.5,y,R*.78,second?VIOLET:JADE,'double',108);
+    burst(W*.5,y,R,AMBER,'ring',70);
+  });
+}
+
+function shower(p, dt) {
+  if (sparks.length>=budget()*.82 || p.l > p.m*.89) return;
+  p.dust -= dt;
+  if (p.dust>0) return;
+  p.dust += rnd(.034,.072)*(p.trail===1?2:1);
+  star(p.x,p.y,p.vx*.075+rnd(-10,10),p.vy*.075+rnd(-9,10),
+    p.trail===2 ? pick([GOLD,'#ff9743',HOT]) : p.c,rnd(.52,1.26),rnd(.18,.53),3.2,118,0);
+}
+// Staggered layers within the same shell fill the space behind the leading stars.
+function core(q,second,ending) {
+  const R=q.R, x=W/2, y=q.origin;
+  const colors=second ? ['#ff5589','#55ffce','#ffc376'] : ['#ff692f','#ffbe43','#fff3b7'];
+  const n=tall?78:128, offset=rnd(0,TAU);
+  for(let i=0;i<n && sparks.length<budget();i++) {
+    const angle=i*2.39996+offset, radius=R*(ending ? .7 : .68)*Math.sqrt((i+.5)/n);
+    const d=rnd(2.4,3.32), speed=radius*d;
+    const p=star(x,y,Math.cos(angle)*speed,Math.sin(angle)*speed-R*.115,
+      colors[i%3],rnd(1.1,1.94),rnd(.76,1.22),d,hor*.185,0);
+    p.petal=.68;
+  }
+}
+// Backtrack the star under the same drag and gravity as the leading tip.
+// The wide, translucent colour stroke sits under a thin hot filament.
+function plume(p,size,alpha,dt,terminal) {
+  const t=Math.min(p.l*.69, p.petal*.172);
+  if(t<.025 || alpha<.045) return;
+  const back=Math.expm1(p.drag*t)/p.drag;
+  const dx=p.vx*back, dy=(p.vy-terminal)*back+terminal*t;
+  const exposure=Math.min(1,dt*44);
+  fxx.strokeStyle=p.c;
+  fxx.globalAlpha=alpha*(.055+.116*smooth(.14,.54,p.l))*exposure;
+  fxx.lineWidth=size*(1.56+p.petal*.4);
+  fxx.beginPath(); fxx.moveTo(p.x-dx,p.y-dy);
+  fxx.quadraticCurveTo(p.x-p.vx*t*.5,p.y-p.vy*t*.5,p.x,p.y);
+  fxx.stroke();
+}
+function drawSparks(dt) {
+  fxx.lineCap='round'; fxx.globalCompositeOperation='lighter';
+  const limit=sparks.length;
+  for (let i=0;i<limit;i++) {
+    const p=sparks[i], ox=p.x, oy=p.y, drag=p.drag||2.5;
+    const decay=Math.exp(-drag*dt), travel=(1-decay)/drag, terminal=p.gy/drag;
+    p.l+=dt; p.x+=p.vx*travel; p.y+=(p.vy-terminal)*travel+terminal*dt;
+    p.vx*=decay; p.vy=(p.vy-terminal)*decay+terminal;
+    const k=p.l/p.m;
+    if (k>=1 || p.y>hor+3 && p.vy>=0 || p.x< -20 || p.x>W+20) {p.dead=true; continue;}
+    if (p.split && p.l>=p.split.delay) {
+      const b=p.split; p.dead=true;
+      burst(p.x,p.y,b.radius,b.mix,'flower',46,p.vx*.4,p.vy*.4);
+      bloom(p.x,p.y,b.radius,b.mix[0],.32); continue;
+    }
+    if (p.pop && p.l>=p.pop) {
+      p.pop=0;
+      for(let j=0;j<6 && sparks.length<budget();j++) {
+        const a=rnd(0,TAU), v=rnd(28,91);
+        star(p.x,p.y,p.vx*.55+Math.cos(a)*v,p.vy*.6+Math.sin(a)*v,HOT,rnd(.65,1.4),rnd(.1,.34),3.8,120,0);
+      }
+    }
+    if(p.tip && p.l>p.change) p.c=p.tip;
+    if(p.trail) shower(p,dt);
+    const shimmer = p.phase == null ? 1 : .76+.24*Math.sin(p.phase+p.l*31);
+    const density = p.petal ? (.31+.59*smooth(.075,.54,p.l)) : 1;
+    const alpha = density*(1-smooth(.48,1,k))*(p.split?1:shimmer);
+    if(p.rain) drawRain(p,alpha);
+    const size=p.s*(1-.39*k)*(p.petal ? 1+p.petal*(tall ? .61 : .79) : 1);
+    if(p.petal && size>1.16) plume(p,size,alpha,dt,terminal);
+    if (size>1.05 && p.m>.54) halo(p.x,p.y,size*(p.petal?3.56:p.split?6:4.9),p.c,alpha*(p.petal ? .17*Math.min(1,dt*42) : .48));
+    fxx.globalAlpha=clamp(alpha*(p.petal ? .83 : 1)); fxx.strokeStyle=p.l<.045 && p.m>.8 ? HOT : p.c;
+    fxx.lineWidth=Math.max(.45,size*.79);
+    fxx.beginPath(); fxx.moveTo(ox,oy); fxx.lineTo(p.x+.08,p.y); fxx.stroke();
+    if(p.petal && size>1.15){
+      const dot=Math.min(1.62,size*.59);
+      fxx.globalAlpha=alpha*.59; fxx.fillStyle=HOT; fxx.fillRect(p.x-dot/2,p.y-dot/2,dot,dot);
+    } else if (size>1 && p.m>.54) {
+      fxx.fillStyle=HOT; fxx.fillRect(p.x-size*.4,p.y-size*.4,size*.8,size*.8);
+    }
+  }
+  fxx.globalAlpha=1; fxx.globalCompositeOperation='source-over';
+  sparks=sparks.filter(p=>!p.dead);
 }
 
 function rocketBody(x, y, rot, s, st) {
@@ -325,27 +614,25 @@ function rocketBody(x, y, rot, s, st) {
   g.restore();
 }
 function drawRocket(r, dt) {
-  r.t += dt; const k = clamp(r.t / r.time), e = 1 - Math.pow(1 - k, 2.3);
+  r.t = r.main ? T - r.launch : r.t + dt; const k = clamp(r.t / r.time), e = 1 - Math.pow(1 - k, 2.3);
   const x = r.x0 + (r.x - r.x0) * e + Math.sin(r.t * 11 + r.w) * (1 - k) * (r.main ? 7 : 3), y = r.y0 + (r.y - r.y0) * e;
-  for (let i = 0; i < (r.main ? 5 : 2); i++) if (sparks.length < 1000) sparks.push({ x: x + rnd(-2, 2), y: y + 8, vx: rnd(-26, 26), vy: rnd(30, 120), l: 0, m: rnd(.25, .75), c: pick(['#ffcf5a', '#ff9a5c', '#fff3d6']), gy: 60, s: rnd(1, 2.2) });
+  const ox = r.px ?? r.x0, oy = r.py ?? r.y0;
+  const count = Math.ceil(dt * (r.main ? 155 : 62));
+  fxx.globalCompositeOperation = 'lighter';
+  halo(x,y+(r.main?11*pal.s:0),r.main?21:10,GOLD,.85);
+  fxx.globalAlpha = 1; fxx.globalCompositeOperation = 'source-over';
+  for(let i=0;i<count && sparks.length<budget();i++) {
+    const u=(i+Math.random())/count;
+    star(ox+(x-ox)*u+rnd(-1.6,1.6),oy+(y-oy)*u+(r.main?12*pal.s:2),
+      rnd(-22,22),rnd(15,82),pick([GOLD,'#ff964d',HOT]),rnd(.72,1.85),rnd(.22,.61),2.6,86,0);
+  }
   r.px = x; r.py = y;
-  if (r.main) {                              // the rocket itself pops up with a springy stretch
+  if (r.main && k < 1) {                     // the rocket itself pops up with a springy stretch
     const st = 1 + Math.exp(-r.t * 4) * Math.sin(r.t * 22) * .45;
     rocketBody(x, y, Math.sin(r.t * 11 + r.w) * .1 * (1 - k), pal.s, st);
-  } else { fxx.fillStyle = '#fff3d6'; fxx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4); }
+  } else if (!r.main) { fxx.fillStyle = '#fff3d6'; fxx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4); }
   if (k >= 1) { r.dead = true; if (!r.main) shell(r.x, r.y, r.power || rnd(.55, .85)); }
 }
-function drawSparks(dt) {
-  fxx.lineCap = 'round'; const drag = Math.exp(-2.5 * dt);
-  for (const s of sparks) {
-    s.l += dt; s.vx *= drag; s.vy = s.vy * drag + s.gy * dt; const ox = s.x, oy = s.y; s.x += s.vx * dt; s.y += s.vy * dt;
-    const k = s.l / s.m; if (k >= 1 || s.y > hor) { s.dead = true; continue; }
-    fxx.globalAlpha = k < .6 ? 1 : (1 - k) / .4; fxx.strokeStyle = s.c; fxx.lineWidth = s.s; fxx.beginPath(); fxx.moveTo(ox, oy); fxx.lineTo(s.x + .1, s.y); fxx.stroke();
-  }
-  fxx.globalAlpha = 1; fxx.globalCompositeOperation = 'source-over';
-  sparks = sparks.filter(s => !s.dead);
-}
-
 /* ---------- countdown ---------- */
 function drawCount() {
   const t = T - COUNT; if (t < 0 || t >= 3) return;
@@ -473,28 +760,31 @@ const once = (k, at, f) => { if (T >= at && !fired[k]) { fired[k] = 1; f(); } };
 function step(dt) {
   T += dt; boil = Math.floor(T * 7);
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.drawImage(bg, 0, 0, W, H); drawStars();
-  if ((fade += dt) > .03) {                  // old light dies away and leaves the trails
-    fxx.globalCompositeOperation = 'destination-out'; fxx.fillStyle = `rgba(0,0,0,${1 - Math.exp(-fade * 8)})`;
+  if ((fade += dt) > .016) {                  // old light dies away and leaves the trails
+    fxx.globalCompositeOperation = 'destination-out'; fxx.fillStyle = `rgba(0,0,0,${1 - Math.exp(-fade * (T < BURST1 ? 8 : 10.5))})`;
     fxx.fillRect(0, 0, W, H); fxx.globalCompositeOperation = 'source-over'; fade = 0;
   }
 
   for (const n of [0, 1, 2]) once('b' + n, COUNT + n, () => beep(440));
-  once('l1', LAUNCH1, () => { beep(880); rocket(W / 2, groups[0].startY, true); });
-  once('l2', LAUNCH2, () => rocket(W / 2, groups[1].cy, true));
-  once('x1', BURST1, () => { crackle(W / 2, groups[0].startY, groups[0].burst); boom(W / 2, groups[0].startY, 1.6, MIX[0]); });
-  once('x2', BURST2, () => { crackle(W / 2, groups[1].cy, groups[1].burst); boom(W / 2, groups[1].cy, 1.6, MIX[1]); });
+  once('l1', LAUNCH1, () => { beep(880); rocket(W / 2, groups[0].origin, true); });
+  once('l2', LAUNCH2, () => rocket(W / 2, groups[1].origin, true));
+  for (let i=0;i<groups.length;i++) {
+    const q=groups[i];
+    grandShow(q,i===1,dt);
+    once('x'+(i+1),q.born,()=>firstBreak(q,i===1));
+    if (playing) {
+      once('core'+i,q.born+.19,()=>core(q,i===1,false));
+      once('heart'+i,q.born+FINALE+.145,()=>core(q,i===1,true));
+    }
+    once('f'+(i+1),q.born+FINALE,()=>lastBreak(q,i===1));
+  }
   if (T > PARTY && T > nextAmbient) {
-    nextAmbient = T + rnd(.7, 1.7); const side = Math.random() < .5;
+    nextAmbient = T + rnd(.83, 1.72); const side = Math.random() < .5;
     rocket(side ? rnd(.05, .27) * W : rnd(.73, .95) * W, rnd(.1, .5) * hor, false, rnd(.8, 1.2));
   }
 
-  // light thrown on the sky
-  if (flash.a > .01) {
-    const R = Math.max(W, H) * .8, r = g.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, R);
-    r.addColorStop(0, `rgba(${flash.c},${.55 * flash.a})`); r.addColorStop(1, `rgba(${flash.c},0)`);
-    g.globalCompositeOperation = 'lighter'; g.fillStyle = r; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
-  }
   drawSparks(dt);
+  drawLight();
   g.globalAlpha = T > PARTY ? .85 : 1; g.drawImage(fx, 0, 0, W * D, hor * D, 0, 0, W, hor);
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
 
@@ -537,7 +827,7 @@ function tone(f0, f1, len, vol, type = 'sine') {
 const beep = f => tone(f, f, .22, .12, 'triangle');
 const whistle = main => tone(500, main ? 1900 : 1300, main ? 1.1 : .8, main ? .05 : .015);
 function thump(p) {
-  if (!on) return; const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(), t = ac.currentTime;
+  if (!on) return; p *= .81; const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(), t = ac.currentTime;
   s.buffer = noise; f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(90, t + 1.1);
   v.gain.setValueAtTime(Math.min(.6, .32 * p), t); v.gain.exponentialRampToValueAtTime(.0001, t + 1.3);
   s.connect(f).connect(v).connect(ac.destination); s.start(); tone(110, 38, .5, Math.min(.5, .3 * p));
@@ -558,11 +848,11 @@ $('sound').onclick = () => {
 let playing = false, last = 0;
 function loop(now) { if (!playing) return; step(Math.min(.05, (now - last) / 1000 || .016)); last = now; requestAnimationFrame(loop); }
 function play() {
-  T = 0; fired = {}; sparks = []; rockets = []; flash.a = 0; nextAmbient = 0; petAt = -9; hearts = []; fxx.clearRect(0, 0, W, H); makeGroups();
+  lights.length = 0; fade = 0; T = 0; fired = {}; sparks = []; rockets = []; flash.a = 0; nextAmbient = 0; petAt = -9; hearts = []; fxx.clearRect(0, 0, W, H); makeGroups();
   if (!playing) { playing = true; last = performance.now(); requestAnimationFrame(loop); }
 }
 function still() {                           // reduced motion: show the finished greeting, no movement
-  playing = false; fired = { b0: 1, b1: 1, b2: 1, l1: 1, l2: 1, x1: 1, x2: 1 }; T = PARTY + 1; nextAmbient = 1e9; step(.016);
+  playing = false; fired = { b0: 1, b1: 1, b2: 1, l1: 1, l2: 1, x1: 1, x2: 1, f1: 1, f2: 1 }; T = PARTY + 1; nextAmbient = 1e9; step(.016);
 }
 $('again').onclick = play;
 for (const k of ['pointermove', 'pointerdown']) cv.addEventListener(k, e => { look.x = e.clientX; look.y = e.clientY; look.at = performance.now(); });
@@ -572,7 +862,19 @@ cv.addEventListener('pointerdown', e => {
 });
 addEventListener('resize', () => {
   if (innerWidth === W && Math.abs(innerHeight - H) < 130) return;   // phone address bar sliding away
-  setup(); if (!playing) still();
+  const oldW=W, oldHor=hor;
+  setup();
+  for (const r of rockets) {
+    r.x0*=W/oldW; r.x*=W/oldW; r.y0=r.main?pal.y-HOLD*pal.s:hor;
+    r.y=r.main?groups[r.launch===LAUNCH1?0:1].origin:r.y*hor/oldHor;
+    r.px=r.py=undefined;
+  }
+  for (const p of [...sparks,...lights]) {
+    p.x*=W/oldW; p.y*=hor/oldHor;
+    if(p.rain){p.rain.x*=W/oldW;p.rain.y*=hor/oldHor;p.rain.vx*=W/oldW;p.rain.vy*=hor/oldHor;}
+    if(p.vx!=null){ p.vx*=W/oldW; p.vy*=hor/oldHor; }
+  }
+  if (!playing) still();
 });
 
 setup();
