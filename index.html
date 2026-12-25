@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Happy New Year 2027</title>
+<meta name="claude:search" content="A Thai and English New Year 2027 greeting page. It counts down 3 2 1, then a Siamese kitten on a beach launches a firework from its paw that bursts into the words Happy New Year 2027, and a second one bursts into a Thai blessing. A calm sea under a deep space sky with the Milky Way, a spiral galaxy, a ringed planet and shooting stars. Tap the sky to launch more.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="ขอให้เป็นปีที่ดี มีความสุขในชีวิต และสุขภาพแข็งแรง">
+<meta property="og:title" content="Happy New Year 2027">
+<meta property="og:description" content="ขอให้เป็นปีที่ดี มีความสุขในชีวิต และสุขภาพแข็งแรง">
+<meta name="theme-color" content="#08122e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2308122e'/%3E%3Cg stroke='%23ffcf5a' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M16 5v6M16 21v6M5 16h6M21 16h6M8 8l4 4M20 20l4 4M24 8l-4 4M12 20l-4 4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chonburi&family=Mitr:wght@400;500&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:#08122e;overflow:hidden}
+body{font:400 16px/1.4 Mitr,"Noto Sans Thai",sans-serif;color:#fff3d6}
+canvas{position:fixed;left:0;top:0;display:block;touch-action:manipulation}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+nav{position:fixed;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;justify-content:center;gap:10px}
+button{font:inherit;color:#fff3d6;background:#0b2036;border:1px solid #47708a;border-radius:22px;min-height:44px;padding:0 20px;cursor:pointer}
+button:hover{background:#15344f}
+button:focus-visible{outline:3px solid #ffcf5a;outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<h1 class="sr" id="srTitle"></h1>
+<p class="sr" id="srWish"></p>
+<nav>
+  <button id="again" type="button">เล่นอีกครั้ง</button>
+  <button id="sound" type="button" aria-pressed="false">เปิดเสียง</button>
+</nav>
+
+<script>
+/* ============================================================
+   แก้ข้อความได้ตรงนี้  (แต่ละช่องในวงเล็บ [ ] คือ 1 บรรทัด)
+   wide = จอคอม / แนวนอน     tall = มือถือ / แนวตั้ง
+   ============================================================ */
+const TITLE = {
+  wide: ['Happy New Year', '2027'],
+  tall: ['Happy', 'New Year', '2027']
+};
+const WISH = {
+  wide: ['ขอให้เป็นปีที่ดี มีความสุขในชีวิต', 'และสุขภาพแข็งแรง'],
+  tall: ['ขอให้เป็นปีที่ดี', 'มีความสุขในชีวิต', 'และสุขภาพแข็งแรง']
+};
+/* ============================================================ */
+
+const $ = id => document.getElementById(id);
+$('srTitle').textContent = TITLE.wide.join(' ');
+$('srWish').textContent = WISH.wide.join(' ');
+
+const cv = $('c'), g = cv.getContext('2d');
+const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
+const [bg, bgx] = mk(), [land, lx] = mk(), [fx, fxx] = mk();
+const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); };
+const pick = a => a[Math.random() * a.length | 0];
+const DISPLAY = '"Chonburi","Noto Serif Thai",Georgia,serif', THAI = '"Mitr","Noto Sans Thai",sans-serif';
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+const PAW = 35, HOLD = 112;             // where the kitten holds the rocket
+let W, H, D, hor, tall, shore, pal;    // screen, pixel ratio, sea horizon, layout, beach edge, kitten
+let T = 0;                             // show clock, seconds
+let groups = [], sparks = [], rockets = [], flash = { a: 0, x: 0, y: 0, c: '255,207,90' };
+let nextAmbient = 0, fired = {}, fade = 0;
+
+/* ---------- timeline (seconds) ---------- */
+const COUNT = .5, LAUNCH1 = 3.5, FLY = 1.25, BURST1 = LAUNCH1 + FLY,
+      LAUNCH2 = BURST1 + 3.7, BURST2 = LAUNCH2 + FLY, PARTY = BURST2 + 2.6;
+
+/* ---------- scene ---------- */
+function setup() {
+  W = innerWidth; H = innerHeight; tall = W / H < .95;
+  D = Math.min(devicePixelRatio || 1, W * H > 1.2e6 ? 1.25 : 1.75);
+  hor = Math.round(H - Math.max(170, H * .24)); shore = hor + (H - hor) * .42;
+  const ps = clamp(H * .00165, .85, 1.3); pal = { x: W / 2 - PAW * ps, y: H - 78, s: ps };
+  for (const c of [cv, bg, land, fx]) { c.width = W * D; c.height = H * D; }
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  for (const x of [g, bgx, lx, fxx]) x.setTransform(D, 0, 0, D, 0, 0);
+  drawLand(); drawBack();
+  makeGroups();
+}
+
+const hash = (a, b) => { const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return n - Math.floor(n); };
+function noise2(a, b) {
+  const i = Math.floor(a), j = Math.floor(b); let u = a - i, v = b - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+  return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+}
+const cloud = (a, b) => { let s = 0, k = .5; for (let i = 0; i < 5; i++) { s += noise2(a, b) * k; a = a * 2.03 + 7; b = b * 2.03 + 3; k *= .5; } return s; };
+let twinkles = [];
+function drawBack() {
+  const x = bgx, ang = tall ? -1.05 : -.42, ca = Math.cos(ang), sa = Math.sin(ang), wide = Math.min(W, hor) * (tall ? .5 : .36);
+  // the Milky Way: glowing gas and dark dust, worked out small and enlarged softly
+  const [n, nx] = mk(), nw = n.width = tall ? 130 : 240, nh = n.height = Math.round(nw * hor / W), im = nx.createImageData(nw, nh);
+  for (let j = 0; j < nh; j++) for (let i = 0; i < nw; i++) {
+    const px = (i / nw - .5) * W, py = (j / nh - .5) * hor, al = (px * ca + py * sa) / wide, ac = (-px * sa + py * ca) / wide;
+    const c1 = cloud(al * 1.7 + 20, ac * 2.2 + 9), c2 = cloud(al * 2.6 + 50, ac * 3.4 + 31);
+    const band = Math.exp(-Math.pow(ac + (c1 - .5) * .9, 2) * 2.6) * smooth(.18, .75, c1), dust = 1 - .8 * smooth(.5, .68, c2) * Math.exp(-ac * ac * 5);
+    const gas = band * dust, core = Math.exp(-ac * ac * 7 - Math.pow(al - .5, 2) * .5) * gas, rose = smooth(.4, .66, cloud(al * 1.2 + 80, ac * 1.4 + 3)), low = j / nh, o = (j * nw + i) * 4;
+    im.data[o] = 5 + low * 6 + gas * (36 + rose * 150) + core * 95;
+    im.data[o + 1] = 9 + low * 30 + gas * (104 - rose * 42) + core * 72;
+    im.data[o + 2] = 30 + low * 38 + gas * (150 - rose * 14) + core * 18;
+    im.data[o + 3] = 255;
+  }
+  nx.putImageData(im, 0, 0); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(n, 0, 0, W, hor);
+  // stars, thickest along the band
+  const tint = ['#ffffff', '#dcebff', '#ffe9c9', '#bfe2ff', '#ffd3d9'];
+  for (let i = 0; i < W * hor / 420; i++) {
+    let px = rnd(0, W), py = rnd(0, hor);
+    if (i % 3) { const t = rnd(-1, 1) * (W + hor) * .6, o = (Math.random() + Math.random() + Math.random() - 1.5) * wide * .85; px = W / 2 + ca * t - sa * o; py = hor / 2 + sa * t + ca * o; }
+    if (py > hor) continue; const z = Math.pow(Math.random(), 5) * 1.5 + .5; x.globalAlpha = rnd(.25, .9); x.fillStyle = pick(tint); x.fillRect(px, py, z, z);
+  }
+  x.globalAlpha = 1;
+  spiral(x, W * (tall ? .83 : .885), tall ? hor - 62 : hor * .55, tall ? W * .17 : Math.min(W * .115, hor * .26));
+  planet(x, W * (tall ? .13 : .1), tall ? hor - 74 : hor * .5, tall ? 15 : Math.min(W * .026, 34));
+  let s = x.createLinearGradient(0, hor * .8, 0, hor);
+  s.addColorStop(0, 'rgba(70,190,205,0)'); s.addColorStop(1, 'rgba(110,215,220,.42)'); x.fillStyle = s; x.fillRect(0, hor * .8, W, hor * .2 + 1);
+  // the sea holds the whole sky upside down
+  x.fillStyle = '#06172c'; x.fillRect(0, hor, W, H - hor);
+  const depth = H - hor, sq = hor / depth * .8;
+  for (let d = 0; d < depth; d += 2) {
+    x.globalAlpha = .85 - d / depth * .3;
+    x.drawImage(bg, 0, Math.max(0, hor - (d + 2) * sq) * D, W * D, 2 * D, Math.sin(d * .7) * (1 + d * .05) - 4, hor + d, W + 8, 2);
+  }
+  x.globalAlpha = 1; x.fillStyle = 'rgba(160,240,240,.5)'; x.fillRect(0, hor, W, 1);
+  twinkles = Array.from({ length: tall ? 26 : 46 }, () => ({ x: rnd(0, W), y: rnd(0, hor * .93), r: rnd(1, 2.3), f: rnd(0, TAU), v: rnd(.8, 2.4), c: pick(tint), big: Math.random() < .3 }));
+}
+function glow(x, px, py, r, c, a) { const s = x.createRadialGradient(px, py, 0, px, py, r); s.addColorStop(0, `rgba(${c},${a})`); s.addColorStop(.35, `rgba(${c},${a * .35})`); s.addColorStop(1, `rgba(${c},0)`); x.fillStyle = s; x.fillRect(px - r, py - r, r * 2, r * 2); }
+function spiral(x, px, py, R) {
+  x.save(); x.translate(px, py); x.rotate(-.45); x.scale(1, .5); x.globalCompositeOperation = 'lighter';
+  glow(x, 0, 0, R * 1.15, '90,130,220', .4);
+  for (let i = 0; i < 3400; i++) {
+    const t = Math.pow(Math.random(), .75), a = t * 7.4 + (i % 2) * Math.PI, o = (Math.random() + Math.random() - 1) * (.1 + t * .16) * R, d = t * R;
+    x.globalAlpha = rnd(.2, .75) * (1.1 - t * .75); x.fillStyle = t < .25 ? '#ffe2b0' : pick(['#8fc4ff', '#a9e4ff', '#d5e6ff', '#ff9ec0']);
+    const z = rnd(.6, 1.5) * Math.max(.8, R / 110); x.fillRect(Math.cos(a) * d + Math.cos(a * 3.7 + i) * o, Math.sin(a) * d + Math.sin(a * 2.9 + i) * o, z, z * 1.8);
+  }
+  x.globalAlpha = 1; glow(x, 0, 0, R * .42, '255,226,176', 1); x.restore();
+}
+function planet(x, px, py, R) {
+  const ring = half => { x.save(); x.translate(px, py); x.rotate(-.32); x.scale(1, .28); for (const [k, w, c] of [[1.62, .2, '#f6d7a8'], [1.95, .22, '#c98f86']]) { x.strokeStyle = c; x.lineWidth = R * w; x.globalAlpha = .85; x.beginPath(); x.arc(0, 0, R * k, half ? 0 : Math.PI, half ? Math.PI : TAU); x.stroke(); } x.restore(); };
+  glow(x, px, py, R * 2.6, '255,170,130', .22); ring(false);
+  x.save(); x.beginPath(); x.arc(px, py, R, 0, TAU); x.clip(); x.fillStyle = '#ef9a72'; x.fillRect(px - R, py - R, R * 2, R * 2);
+  x.translate(px, py); x.rotate(-.32); for (const [y, h, c] of [[-.75, .2, '#ffc79a'], [-.35, .16, '#d97a62'], [0, .24, '#ffb788'], [.45, .18, '#cf6d5e']]) { x.fillStyle = c; x.fillRect(-R, y * R, R * 2, h * R); }
+  x.rotate(.32); x.fillStyle = 'rgba(30,14,50,.55)'; x.beginPath(); x.rect(-R * 2, -R * 2, R * 4, R * 4); x.arc(-R * .38, -R * .34, R * 1.12, 0, TAU); x.fill('evenodd'); x.restore(); ring(true);
+}
+function drawStars() {                       // living sky: twinkles and a shooting star now and then
+  for (const s of twinkles) {
+    const a = .35 + .65 * Math.pow(.5 + .5 * Math.sin(T * s.v + s.f), 2); g.globalAlpha = a; g.fillStyle = s.c; g.fillRect(s.x - s.r / 2, s.y - s.r / 2, s.r, s.r);
+    if (s.big) { const l = s.r * 5 * a; g.globalAlpha = a * .6; g.fillRect(s.x - l, s.y - .4, l * 2, .8); g.fillRect(s.x - .4, s.y - l, .8, l * 2); }
+  }
+  const p = 5.3, k = Math.floor((T + 1) / p), t = (T + 1) % p / .9;
+  if (t < 1) {
+    const a = hash(k, 3) * .7 + .25, b = hash(k, 9) * .35 + .04, x = W * a - t * W * .28, y = hor * b + t * W * .11, L = Math.min(W * .16, 150), q = g.createLinearGradient(x, y, x + L, y - L * .39);
+    q.addColorStop(0, '#ffffff'); q.addColorStop(1, 'rgba(150,220,255,0)'); g.globalAlpha = Math.sin(t * Math.PI); g.strokeStyle = q; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + L, y - L * .39); g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+const edge = q => shore + Math.sin(q / W * 5 + .6) * 7 + Math.sin(q / W * 13) * 2.5;
+function drawLand() {
+  const x = lx, s = x.createLinearGradient(0, shore - 10, 0, H);
+  s.addColorStop(0, '#4e6f86'); s.addColorStop(.2, '#a79aa6'); s.addColorStop(1, '#564b6b');
+  x.fillStyle = s; x.beginPath(); x.moveTo(0, H); for (let q = 0; q <= W + 6; q += 6) x.lineTo(q, edge(q)); x.lineTo(W + 6, H); x.fill();
+  let sd = 5; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < W / 5; i++) { x.fillStyle = r() > .5 ? 'rgba(235,245,255,.32)' : 'rgba(40,30,70,.25)'; x.fillRect(r() * W, shore + 14 + r() * (H - shore), 2.2, 1.3); }
+  const star = (a, b, z) => { x.fillStyle = '#e8705a'; x.beginPath(); for (let i = 0; i < 10; i++) { const q = i / 10 * TAU + .3, d = i % 2 ? z * .45 : z; x.lineTo(a + Math.cos(q) * d, b + Math.sin(q) * d * .6); } x.fill(); };
+  star(W * .76, H - 44, 9); star(W * .2, H - 24, 7);
+}
+
+/* ---------- words made of sparks ---------- */
+function makeGroups() {
+  const k = tall ? 'tall' : 'wide';
+  const top = H * (tall ? .055 : .05), skyBottom = hor - (tall ? 118 : 56);
+  const room = skyBottom - top, split = tall ? .57 : .62;
+  groups = [
+    makeGroup(TITLE[k], DISPLAY, 400, W * .88, room * split * .94, top + room * split / 2, top + room * .47,
+      BURST1, ['#ffb52e', '#ff5a3c', '#ffd970'], ['#fff6df', '#ffc94d'], tall ? 1.25 : 1.45),
+    makeGroup(WISH[k], THAI, 500, W * (tall ? .84 : .8), room * (1 - split) * .92, top + room * (split + (1 - split) / 2) + room * .02, null,
+      BURST2, ['#ff6f8f', '#2fd6a8', '#a6f5dc'], ['#ffffff', '#ffffff'], 1)
+  ];
+}
+function makeGroup(lines, font, weight, maxW, maxH, cy, startY, born, burst, fills, lastScale) {
+  const [c, x] = mk(), F = s => `${weight} ${s}px ${font}`, n = lines.length;
+  const lead = font === THAI ? 1.5 : 1.12;
+  const sc = i => i === n - 1 && n > 1 ? lastScale : 1;
+  x.font = F(100);
+  const widest = Math.max(...lines.map((l, i) => x.measureText(l).width * sc(i)));
+  const units = lines.reduce((a, _, i) => a + sc(i) * lead, 0);
+  const size = Math.min(maxW / widest * 100, maxH / units, font === THAI ? 58 : 190);
+  const h = Math.ceil(size * units), pad = 30, w = Math.ceil(widest * size / 100);
+  c.width = (w + pad * 2) * D; c.height = (h + pad * 2) * D;
+  const write = (style, blur, halo) => {
+    let y = pad; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    lines.forEach((l, i) => {
+      const s = size * sc(i), lh = s * lead; x.font = F(s);
+      x.fillStyle = style || (i === n - 1 ? fills[1] : fills[0]);
+      x.shadowColor = halo || burst[1]; x.shadowBlur = blur * D;
+      x.fillText(l, pad + w / 2, y + lh * (font === THAI ? .72 : .8)); y += lh;
+    });
+  };
+  // read the letter shapes at 1x
+  x.setTransform(1, 0, 0, 1, 0, 0); write('#fff', 0);
+  const px = x.getImageData(0, 0, w + pad * 2, h + pad * 2), spots = [];
+  const lastTop = pad + size * lead * (n - 1);
+  for (let y = 0; y < px.height; y += 2) for (let q = 0; q < px.width; q += 2)
+    if (px.data[(y * px.width + q) * 4 + 3] > 130) spots.push([q, y]);
+  for (let i = spots.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0;[spots[i], spots[j]] = [spots[j], spots[i]]; }
+  // crisp lettering with a glow
+  x.clearRect(0, 0, c.width, c.height); x.setTransform(D, 0, 0, D, 0, 0); write('rgba(4,8,26,.9)', 26, '#040818'); write(null, 16); write(null, 0);
+  const N = Math.min(spots.length, W < 700 ? 1100 : 1900), R = Math.min(W * .62, H * .5);
+  const p = spots.slice(0, N).map(([tx, ty]) => {
+    const a = Math.random() * TAU, v = Math.sqrt(Math.random()) * R * rnd(.75, 1.05);
+    return { tx: tx - pad - w / 2, ty: ty - pad - h / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, d: Math.random() * .45, c: pick(burst), e: ty > lastTop ? fills[1] : fills[0], s: rnd(1.3, 2.5), f: Math.random() * TAU };
+  });
+  return { c, w: w + pad * 2, h: h + pad * 2, p, cy, startY: startY ?? cy, born, burst };
+}
+const groupY = q => q.startY + (q.cy - q.startY) * smooth(LAUNCH2 - .2, LAUNCH2 + 1.1, T);
+
+function drawGroup(q) {
+  const t = T - q.born; if (t < 0) return;
+  const y0 = groupY(q), x0 = W / 2, drag = 3.2, reach = (1 - Math.exp(-drag * t)) * 1.0;
+  const solid = smooth(1.55, 2.5, t), moving = t < 2.3;
+  const x = moving ? fxx : g;
+  if (solid) {
+    g.globalAlpha = solid; g.drawImage(q.c, x0 - q.w / 2, y0 - q.h / 2, q.w, q.h);
+  }
+  for (let i = 0; i < q.p.length; i++) {
+    const p = q.p[i]; if (!moving && i % 4) continue;
+    let m = clamp((t - .5 - p.d) / 1.05); m = m < .5 ? 4 * m * m * m : 1 - Math.pow(-2 * m + 2, 3) / 2;
+    const fxp = p.vx * reach, fyp = p.vy * reach + 46 * t * t;
+    const px = x0 + fxp + (p.tx - fxp) * m, py = y0 + fyp + (p.ty - fyp) * m;
+    const tw = .5 + .5 * Math.sin(T * 5 + p.f);
+    x.globalAlpha = moving ? .95 - solid * .5 : tw * tw * .75;
+    x.fillStyle = moving ? (m < .6 ? p.c : p.e) : '#ffffff';
+    const s = moving ? p.s * (1.25 - m * .25) : p.s * .8;
+    x.fillRect(px - s / 2, py - s / 2, s, s);
+  }
+  x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+}
+
+/* ---------- fireworks ---------- */
+const MIX = [['#ffb52e', '#fff0c2', '255,181,46'], ['#ff5a3c', '#ffc27a', '255,90,60'], ['#2fd6a8', '#d9fff2', '47,214,168'], ['#ff6f8f', '#ffe0e6', '255,111,143'], ['#5fb0ff', '#e3f1ff', '95,176,255']];
+function rocket(x, y, main, time = FLY) { rockets.push({ x0: main ? W / 2 : clamp(x + rnd(-40, 40), 20, W - 20), y0: main ? pal.y - HOLD * pal.s : hor, x, y, t: 0, time, main, w: Math.random() * TAU }); whistle(main); }
+function boom(x, y, power, mix) {
+  flash = { a: power > 1 ? 1 : .42 * power, x, y, c: mix[2] }; thump(power);
+}
+function shell(x, y, power = .7) {
+  const mix = pick(MIX), kind = pick(['peony', 'willow', 'ring', 'double']), R = Math.min(W, H) * .3 * power * rnd(.85, 1.15);
+  const n = Math.round((W < 700 ? 60 : 95) * (kind === 'ring' ? .7 : 1));
+  for (let i = 0; i < n && sparks.length < 900; i++) {
+    const a = kind === 'ring' ? i / n * TAU : Math.random() * TAU;
+    const v = kind === 'ring' ? 1 : kind === 'double' ? (i % 3 ? 1 : .45) : Math.sqrt(Math.random());
+    sparks.push({ x, y, vx: Math.cos(a) * v * R * 2.5, vy: Math.sin(a) * v * R * 2.5 * (kind === 'ring' ? .55 : 1), l: 0, m: kind === 'willow' ? rnd(1.6, 2.6) : rnd(.9, 1.6), c: kind === 'willow' ? '#ffcf5a' : kind === 'double' && i % 3 === 0 ? mix[1] : mix[0], gy: kind === 'willow' ? 75 : 48, s: rnd(1.2, 2.3) });
+  }
+  boom(x, y, power, mix);
+}
+function crackle(x, y, colours) {           // extra falling sparks around the two big shells
+  const R = Math.min(W, H) * .5;
+  for (let i = 0; i < 130; i++) { const a = Math.random() * TAU, v = rnd(.7, 1.15) * R * 2.6; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 0, m: rnd(1, 2.2), c: pick(colours), gy: 85, s: rnd(1.2, 2.4) }); }
+}
+
+function rocketBody(x, y, rot, s, st) {
+  g.save(); g.translate(x, y); g.rotate(rot); g.scale(s / Math.sqrt(st), s * st);
+  g.fillStyle = '#d9a566'; g.fillRect(-1, 8, 2, 24);
+  g.fillStyle = '#ff6a4d'; g.fillRect(-5, -10, 10, 20); g.fillStyle = '#c9432f'; g.fillRect(1, -10, 4, 20);
+  g.fillStyle = '#fff3d6'; g.fillRect(-5, -4, 10, 4);
+  g.fillStyle = '#ffcf5a'; g.beginPath(); g.moveTo(-7, -10); g.lineTo(0, -23); g.lineTo(7, -10); g.fill();
+  g.restore();
+}
+function drawRocket(r, dt) {
+  r.t += dt; const k = clamp(r.t / r.time), e = 1 - Math.pow(1 - k, 2.3);
+  const x = r.x0 + (r.x - r.x0) * e + Math.sin(r.t * 11 + r.w) * (1 - k) * (r.main ? 7 : 3), y = r.y0 + (r.y - r.y0) * e;
+  for (let i = 0; i < (r.main ? 5 : 2); i++) if (sparks.length < 1000) sparks.push({ x: x + rnd(-2, 2), y: y + 8, vx: rnd(-26, 26), vy: rnd(30, 120), l: 0, m: rnd(.25, .75), c: pick(['#ffcf5a', '#ff9a5c', '#fff3d6']), gy: 60, s: rnd(1, 2.2) });
+  if (r.main) {                              // the rocket itself pops up with a springy stretch
+    const st = 1 + Math.exp(-r.t * 4) * Math.sin(r.t * 22) * .45;
+    rocketBody(x, y, Math.sin(r.t * 11 + r.w) * .1 * (1 - k), pal.s, st);
+  } else { fxx.fillStyle = '#fff3d6'; fxx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4); }
+  if (k >= 1) { r.dead = true; if (!r.main) shell(r.x, r.y, r.power || rnd(.55, .85)); }
+}
+function drawSparks(dt) {
+  const drag = Math.exp(-2.5 * dt);
+  for (const s of sparks) {
+    s.l += dt; s.vx *= drag; s.vy = s.vy * drag + s.gy * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+    const k = s.l / s.m; if (k >= 1 || s.y > hor) { s.dead = true; continue; }
+    fxx.globalAlpha = k < .6 ? 1 : (1 - k) / .4; fxx.fillStyle = s.c; fxx.fillRect(s.x - s.s / 2, s.y - s.s / 2, s.s, s.s);
+  }
+  fxx.globalAlpha = 1; fxx.globalCompositeOperation = 'source-over';
+  sparks = sparks.filter(s => !s.dead);
+}
+
+/* ---------- countdown ---------- */
+function drawCount() {
+  const t = T - COUNT; if (t < 0 || t >= 3) return;
+  const n = 3 - (t | 0), f = t % 1, y = hor * .43, size = Math.min(W * .62, H * .42);
+  const pop = 1 + Math.exp(-f * 7) * Math.cos(f * 20) * .38, out = 1 - smooth(.8, 1, f);
+  g.save(); g.translate(W / 2, y); g.globalAlpha = clamp(f * 9) * out;
+  g.strokeStyle = '#ffcf5a'; g.lineWidth = Math.max(4, size * .022); g.lineCap = 'round';
+  g.beginPath(); g.arc(0, 0, size * .68, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - f)); g.stroke();
+  const hx = Math.cos(-Math.PI / 2 + TAU * (1 - f)) * size * .68, hy = Math.sin(-Math.PI / 2 + TAU * (1 - f)) * size * .68;
+  if (sparks.length < 400) for (let i = 0; i < 2; i++) sparks.push({ x: W / 2 + hx, y: y + hy, vx: rnd(-70, 70), vy: rnd(-70, 70), l: 0, m: rnd(.3, .8), c: pick(['#ffcf5a', '#fff3d6']), gy: 80, s: rnd(1.2, 2.4) });
+  g.scale(pop, pop); g.font = `400 ${size}px ${DISPLAY}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const m = g.measureText(n); g.fillStyle = '#fff6df';
+  g.fillText(n, 0, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  g.restore();
+}
+
+/* ---------- the Siamese kitten who lights the fireworks ---------- */
+const FUR = '#f7e6cf', SHADE = '#d3b49f', POINT = '#6b453c', DEEP = '#4a2c2a';
+function drawPal() {
+  // squash before a launch, spring after it, happy hops once the words are up
+  let sq = 1 + Math.sin(T * 2.4) * .012, hop = 0;
+  for (const at of [LAUNCH1, LAUNCH2]) {
+    if (T > at - .45 && T < at) sq -= .16 * smooth(at - .45, at - .05, T);
+    if (T >= at && T < at + 1.2) { const t = T - at; sq += Math.exp(-t * 5) * Math.cos(t * 17) * .2; hop = Math.max(0, Math.sin(Math.min(1, t / .42) * Math.PI)) * 13; }
+  }
+  const happy = T > BURST1 && T < LAUNCH2 - .9 || T > BURST2, joy = happy ? Math.abs(Math.sin(T * 4.2)) : 0;
+  if (happy) { hop = joy * 7; sq += (joy - .5) * .05; }
+  const c = g, sway = Math.sin(T * (happy ? 6 : 2)) * (happy ? 9 : 5), tw = T % 2.9 < .22 ? Math.sin(T * 40) * .1 : 0;
+  const el = (a, b, rx, ry, rot, f) => { c.fillStyle = f; c.beginPath(); c.ellipse(a, b, rx, ry, rot, 0, TAU); c.fill(); };
+  const line = (col, w, f) => { c.strokeStyle = col; c.lineWidth = w; c.lineCap = c.lineJoin = 'round'; c.beginPath(); f(); c.stroke(); };
+  c.save(); c.translate(pal.x, pal.y); c.scale(pal.s, pal.s);
+  c.globalAlpha = .42 - hop * .01; el(0, 1, 42 - hop * .5, 6, 0, '#1c1636'); c.globalAlpha = 1;
+  c.translate(0, -hop); c.scale(1 / Math.sqrt(sq), sq);
+  // tail
+  line(POINT, 9, () => { c.moveTo(-22, -8); c.bezierCurveTo(-54, -2, -58, -30, -48 + sway * .5, -42); c.quadraticCurveTo(-44 + sway, -52, -52 + sway * 1.5, -60); });
+  // body
+  const body = () => { c.beginPath(); c.moveTo(-15, -52); c.bezierCurveTo(-24, -40, -35, -24, -31, -6); c.quadraticCurveTo(-30, 0, -22, 0); c.lineTo(22, 0); c.quadraticCurveTo(30, 0, 31, -6); c.bezierCurveTo(35, -24, 24, -40, 15, -52); c.closePath(); };
+  body(); c.fillStyle = FUR; c.fill(); c.save(); body(); c.clip(); c.globalAlpha = .7; c.fillStyle = SHADE; c.beginPath(); c.rect(-60, -70, 120, 80); c.ellipse(-9, -30, 34, 44, .05, 0, TAU); c.fill('evenodd'); c.restore();
+  line(SHADE, 1.8, () => { c.moveTo(-15, -22); c.quadraticCurveTo(-28, -19, -27, -7); c.moveTo(15, -22); c.quadraticCurveTo(28, -19, 27, -7); });
+  el(-21, -3.6, 9.5, 4.6, 0, POINT); el(21, -3.6, 9.5, 4.6, 0, POINT);
+  // standing front leg
+  line(FUR, 12, () => { c.moveTo(-6, -34); c.lineTo(-6, -8); }); line(SHADE, 1.4, () => { c.moveTo(.6, -32); c.lineTo(.6, -10); });
+  el(-6, -5.5, 7, 5.6, 0, POINT); line(DEEP, 1, () => { c.moveTo(-8, -2.4); c.lineTo(-8, -5); c.moveTo(-4, -2.4); c.lineTo(-4, -5); });
+  // raised arm
+  line(FUR, 12, () => { c.moveTo(15, -40); c.quadraticCurveTo(36, -48, PAW, -70); }); line(POINT, 11.5, () => { c.moveTo(PAW + .3, -71); c.lineTo(PAW, -82); });
+  el(PAW, -85, 7.6, 7, 0, POINT); el(PAW, -84, 3, 2.4, 0, '#e79a96'); for (const k of [-4, 0, 4]) el(PAW + k, -88.6 + Math.abs(k) * .3, 1.4, 1.5, 0, '#e79a96');
+  // striped scarf
+  line('#1f9484', 11, () => { c.moveTo(-15, -50); c.quadraticCurveTo(0, -42, 15, -50); }); line('#34c3a6', 8, () => { c.moveTo(-15, -51); c.quadraticCurveTo(0, -43, 15, -51); });
+  c.save(); c.translate(-10, -46); c.rotate(.18 + sway * .012); c.fillStyle = '#34c3a6'; c.fillRect(-5, 0, 10, 22); c.fillStyle = '#fff0cf'; c.fillRect(-5, 7, 10, 3); c.fillRect(-5, 14, 10, 3); line('#1f9484', 1.6, () => { for (const k of [-4, -1.3, 1.3, 4]) { c.moveTo(k, 22); c.lineTo(k, 26); } }); c.restore();
+  // ears
+  for (const k of [-1, 1]) {
+    c.save(); c.translate(k * 16, -82); c.scale(k, 1); c.rotate(k > 0 ? tw : 0);
+    c.fillStyle = POINT; c.beginPath(); c.moveTo(-11, 0); c.quadraticCurveTo(-4, -16, 7, -26); c.quadraticCurveTo(12, -12, 11, 8); c.fill();
+    c.fillStyle = '#d98f8c'; c.beginPath(); c.moveTo(-4, -2); c.quadraticCurveTo(0, -12, 6, -18); c.quadraticCurveTo(8.5, -9, 7.5, 3); c.fill(); c.restore();
+  }
+  // head with a soft dark mask
+  const head = () => { c.beginPath(); c.moveTo(0, -91); c.bezierCurveTo(18, -91, 29, -81, 29, -68); c.bezierCurveTo(29, -54, 15, -48, 0, -48); c.bezierCurveTo(-15, -48, -29, -54, -29, -68); c.bezierCurveTo(-29, -81, -18, -91, 0, -91); };
+  head(); c.fillStyle = FUR; c.fill(); c.save(); head(); c.clip();
+  c.globalAlpha = .55; c.fillStyle = SHADE; c.beginPath(); c.rect(-40, -100, 80, 60); c.ellipse(-4, -73, 30, 24, 0, 0, TAU); c.fill('evenodd'); c.globalAlpha = 1;
+  const m = c.createRadialGradient(0, -61, 3, 0, -64, 22); m.addColorStop(0, POINT); m.addColorStop(.45, 'rgba(107,69,60,.85)'); m.addColorStop(1, 'rgba(107,69,60,0)'); c.fillStyle = m; c.fillRect(-30, -92, 60, 46); c.restore();
+  // face
+  for (const k of [-1, 1]) {
+    if (happy || T % 3.7 < .13) line('#2b1719', 2.6, () => c.arc(k * 12.5, -67, 5, Math.PI * 1.1, -.1 * Math.PI));
+    else { el(k * 12.5, -69, 6.6, 7.2, 0, '#2b1719'); el(k * 12.5, -69, 5.6, 6.2, 0, '#6fd0f5'); el(k * 12.5 + .6, -70, 3, 4.6, 0, '#14202e'); el(k * 12.5 + 1.8, -72.3, 1.7, 1.9, 0, '#fff'); }
+    c.globalAlpha = .5; el(k * 20, -59, 4.2, 2.6, 0, '#f0857f'); c.globalAlpha = .85;
+    line('#fff6e6', .9, () => { c.moveTo(k * 15, -59.5); c.lineTo(k * 36, -63 + tw * 8); c.moveTo(k * 15, -57.5); c.lineTo(k * 36, -57); c.moveTo(k * 14, -55.5); c.lineTo(k * 33, -51.5); }); c.globalAlpha = 1;
+  }
+  c.fillStyle = '#2b1719'; c.beginPath(); c.moveTo(-3, -62.6); c.quadraticCurveTo(0, -63.8, 3, -62.6); c.quadraticCurveTo(1.6, -59.6, 0, -59.4); c.quadraticCurveTo(-1.6, -59.6, -3, -62.6); c.fill();
+  if (happy) { c.fillStyle = '#e8716f'; c.beginPath(); c.arc(0, -57.4, 3.6, 0, Math.PI); c.fill(); }
+  line('#2b1719', 1.5, () => { c.moveTo(-6, -57.6); c.quadraticCurveTo(-3, -54.6, 0, -57.8); c.quadraticCurveTo(3, -54.6, 6, -57.6); });
+  c.restore();
+  // rocket waiting in the paw
+  const wait = T < LAUNCH1 ? smooth(0, .4, T) : T > LAUNCH2 - 1.5 && T < LAUNCH2 ? smooth(LAUNCH2 - 1.5, LAUNCH2 - 1, T) : 0;
+  if (wait) rocketBody(W / 2, pal.y - hop * pal.s - HOLD * pal.s * sq, Math.sin(T * 5) * .05, pal.s * wait, 1);
+}
+
+/* ---------- one frame ---------- */
+const once = (k, at, f) => { if (T >= at && !fired[k]) { fired[k] = 1; f(); } };
+function step(dt) {
+  T += dt;
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.drawImage(bg, 0, 0, W, H); drawStars();
+  if ((fade += dt) > .03) {                  // old light dies away and leaves the trails
+    fxx.globalCompositeOperation = 'destination-out'; fxx.fillStyle = `rgba(0,0,0,${1 - Math.exp(-fade * 8)})`;
+    fxx.fillRect(0, 0, W, H); fxx.globalCompositeOperation = 'source-over'; fade = 0;
+  }
+
+  for (const n of [0, 1, 2]) once('b' + n, COUNT + n, () => beep(440));
+  once('l1', LAUNCH1, () => { beep(880); rocket(W / 2, groups[0].startY, true); });
+  once('l2', LAUNCH2, () => rocket(W / 2, groups[1].cy, true));
+  once('x1', BURST1, () => { crackle(W / 2, groups[0].startY, groups[0].burst); boom(W / 2, groups[0].startY, 1.6, MIX[0]); });
+  once('x2', BURST2, () => { crackle(W / 2, groups[1].cy, groups[1].burst); boom(W / 2, groups[1].cy, 1.6, MIX[1]); });
+  if (T > PARTY && T > nextAmbient) {
+    nextAmbient = T + rnd(.7, 1.7); const side = Math.random() < .5;
+    rocket(side ? rnd(.05, .27) * W : rnd(.73, .95) * W, rnd(.1, .5) * hor, false, rnd(.8, 1.2));
+  }
+
+  // light thrown on the sky
+  if (flash.a > .01) {
+    const R = Math.max(W, H) * .8, r = g.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, R);
+    r.addColorStop(0, `rgba(${flash.c},${.55 * flash.a})`); r.addColorStop(1, `rgba(${flash.c},0)`);
+    g.globalCompositeOperation = 'lighter'; g.fillStyle = r; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+  }
+  drawSparks(dt);
+  g.globalAlpha = T > PARTY ? .85 : 1; g.drawImage(fx, 0, 0, W * D, hor * D, 0, 0, W, hor);
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+
+  // the sea mirrors the sky, squeezed and rippling
+  g.globalCompositeOperation = 'lighter';
+  const depth = H - hor, sq = hor / depth;
+  for (let d = 0; d < depth; d += 3) {
+    g.globalAlpha = .7 * (1 - d / depth * .6);
+    const sy = Math.max(0, hor - (d + 3) * sq);
+    g.drawImage(fx, 0, sy * D, W * D, Math.max(1, 3 * sq * D), Math.sin(T * 2.2 + d * .55) * (1.5 + d * .07), hor + d, W, 3);
+  }
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+
+  g.drawImage(land, 0, 0, W, H);
+  g.lineCap = 'round';                              // surf lit by glowing plankton
+  for (const [o, a] of [[0, .75], [2.4, .4]]) {
+    const run = Math.sin(T * .9 + o) * 5; g.beginPath();
+    for (let q = -6; q <= W + 6; q += 8) g.lineTo(q, edge(q) - o * 4 + run + Math.sin(q * .045 + o * 3 + T * .6) * 1.8);
+    g.globalAlpha = a * .28; g.strokeStyle = '#38d6ff'; g.lineWidth = 11; g.stroke();
+    g.globalAlpha = a; g.strokeStyle = '#c9f8ff'; g.lineWidth = 2.2; g.stroke();
+  }
+  g.globalAlpha = 1;
+  drawPal();
+  for (const r of rockets) drawRocket(r, dt);
+  rockets = rockets.filter(r => !r.dead);
+  drawCount();
+  groups.forEach(drawGroup);
+  flash.a *= Math.exp(-dt * 3.2);
+}
+
+/* ---------- sound (browsers allow it only after a tap) ---------- */
+let ac = null, on = false, noise;
+function tone(f0, f1, len, vol, type = 'sine') {
+  if (!on) return; const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+  v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(.0001, t + len); o.connect(v).connect(ac.destination); o.start(); o.stop(t + len);
+}
+const beep = f => tone(f, f, .22, .12, 'triangle');
+const whistle = main => tone(500, main ? 1900 : 1300, main ? 1.1 : .8, main ? .05 : .015);
+function thump(p) {
+  if (!on) return; const s = ac.createBufferSource(), f = ac.createBiquadFilter(), v = ac.createGain(), t = ac.currentTime;
+  s.buffer = noise; f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(90, t + 1.1);
+  v.gain.setValueAtTime(Math.min(.6, .32 * p), t); v.gain.exponentialRampToValueAtTime(.0001, t + 1.3);
+  s.connect(f).connect(v).connect(ac.destination); s.start(); tone(110, 38, .5, Math.min(.5, .3 * p));
+}
+$('sound').onclick = () => {
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || webkitAudioContext)(); noise = ac.createBuffer(1, ac.sampleRate * 1.4, ac.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    ac.resume(); on = !on;
+  } catch (e) { on = false; }
+  $('sound').textContent = on ? 'ปิดเสียง' : 'เปิดเสียง'; $('sound').setAttribute('aria-pressed', on);
+  if (on) beep(660);
+};
+
+/* ---------- start ---------- */
+let playing = false, last = 0;
+function loop(now) { if (!playing) return; step(Math.min(.05, (now - last) / 1000 || .016)); last = now; requestAnimationFrame(loop); }
+function play() {
+  T = 0; fired = {}; sparks = []; rockets = []; flash.a = 0; nextAmbient = 0; fxx.clearRect(0, 0, W, H); makeGroups();
+  if (!playing) { playing = true; last = performance.now(); requestAnimationFrame(loop); }
+}
+function still() {                           // reduced motion: show the finished greeting, no movement
+  playing = false; fired = { b0: 1, b1: 1, b2: 1, l1: 1, l2: 1, x1: 1, x2: 1 }; T = PARTY + 1; nextAmbient = 1e9; step(.016);
+}
+$('again').onclick = play;
+cv.addEventListener('pointerdown', e => { if (playing && T > BURST1 && e.clientY < hor) rocket(e.clientX, e.clientY, false, .7); });
+addEventListener('resize', () => {
+  if (innerWidth === W && Math.abs(innerHeight - H) < 130) return;   // phone address bar sliding away
+  setup(); if (!playing) still();
+});
+
+setup();
+if (calm) still(); else play();
+// letters are redrawn once the web fonts arrive; the countdown covers the wait
+Promise.all([document.fonts.load('400 80px Chonburi', 'Happy 2027'), document.fonts.load('500 60px Mitr', WISH.wide.join(''))])
+  .then(() => { makeGroups(); if (!playing) still(); }).catch(() => {});
+</script>
+</body>
+</html>
